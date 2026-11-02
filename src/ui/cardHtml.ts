@@ -117,6 +117,9 @@ main.warning .plain { border-left-color: var(--sev); }
 main.proven .badge { color: var(--bg); background: var(--sev); }
 .evidence { margin: 0 0 8px; padding: 4px 14px 2px; border: 1px solid var(--sev); border-radius: 8px; background: var(--sev-bg); }
 .evidence h2 { margin-top: 10px; }
+.steps { margin: 0 0 8px; padding-left: 22px; font-size: 15px; }
+.steps li { margin-bottom: 2px; }
+.found-by { font-size: 14px; font-weight: 500; }
 .statement { font-size: 13px; color: var(--muted); }
 .proof-note { font-size: 14px; color: var(--muted); }
 pre.fix code { white-space: pre-wrap; width: auto; }
@@ -243,11 +246,21 @@ const warningBody = (card: WarningCard): string => {
 </main>`;
 };
 
-/** What the prover did and saw: the plain sentence, the exact query, and what a proof means. */
+/** The run's steps and who found it, when the log could tell. */
+const trail = (proof: ProofView): string =>
+  proof.steps.length
+    ? `
+    <h2>How Lucid got in</h2>
+    <ol class="steps">
+      ${proof.steps.map((s) => `<li>${prose(s)}</li>`).join('\n      ')}
+    </ol>${proof.foundBy ? `\n    <p class="found-by">Found by: ${escapeHtml(proof.foundBy)}</p>` : ''}`
+    : '';
+
+/** What the prover did and saw: the plain sentence, the exact query, how it got there, and what a proof means. */
 const evidenceBlock = (proof: ProofView): string => `<section class="evidence">
     <h2>What Lucid reproduced</h2>
     <p>${prose(proof.sentence)}</p>
-    <pre class="code"><code>${escapeHtml(proof.query)}</code></pre>
+    <pre class="code"><code>${escapeHtml(proof.query)}</code></pre>${trail(proof)}
     <p class="statement">${prose(proof.statement)}</p>
   </section>`;
 

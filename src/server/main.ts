@@ -8,7 +8,8 @@
  * Environment: MODEL_API_KEY, BASETEN_API_KEY (the model keys), PORT (8787),
  * LUCID_DAILY_CAP (300 lessons a day for everyone), LUCID_ENABLED ("false"
  * pauses the server), LUCID_PROVE_CAP (100 proofs a day for everyone),
- * LUCID_PROVE_ENABLED ("false" pauses the prover only). Requests are logged with status, outcome and time
+ * LUCID_PROVE_ENABLED ("false" pauses the prover only), LUCID_DEMO_USERS (GitHub logins, comma-separated,
+ * with higher daily limits through 2026-11-09). Requests are logged with status, outcome and time
  * only: never the diff, the lesson, the user or the token.
  */
 import { createServer } from 'node:http';
@@ -16,10 +17,18 @@ import { runLucid } from '../engine/lucid';
 import { createGitHubVerifier } from './github';
 import { prove as runProof } from '../prover/prove';
 import { handleLesson, handleProve, MAX_BODY_BYTES, MAX_PROVE_BODY_BYTES, type ProveDeps, type ServerDeps } from './handler';
-import { DailyLimits } from './limits';
+import { DailyLimits, demoLogins, type LimitConfig } from './limits';
 
 export const PER_USER_DAILY = 20;
 export const PROOFS_PER_USER_DAILY = 5;
+export const DEMO_CARDS_DAILY = 100;
+export const DEMO_PROOFS_DAILY = 50;
+/** The last UTC day of the demo limits. They end by themselves, with no deploy. */
+export const DEMO_LAST_DAY = '2026-11-09';
+
+type Env = Record<string, string | undefined>;
+
+const demoLimit = (env: Env, perUser: number): LimitConfig['demo'] => ({ logins: demoLogins(env.LUCID_DEMO_USERS), perUser, lastDay: DEMO_LAST_DAY });
 
 const number = (v: string | undefined, fallback: number): number => {
   const n = v?.trim() ? Number(v) : NaN;
@@ -27,11 +36,15 @@ const number = (v: string | undefined, fallback: number): number => {
 };
 
 /** The prover's switch and limits. The switch is read on every request; the cap when the server starts. */
-export const proveDepsFromEnv = (env: Record<string, string | undefined>, runner: ProveDeps['runProof']): ProveDeps => ({
+export const proveDepsFromEnv = (env: Env, runner: ProveDeps['runProof']): ProveDeps => ({
   enabled: () => env.LUCID_PROVE_ENABLED?.trim().toLowerCase() !== 'false',
-  limits: new DailyLimits({ perUser: PROOFS_PER_USER_DAILY, global: number(env.LUCID_PROVE_CAP, 100) }),
+  limits: new DailyLimits({ perUser: PROOFS_PER_USER_DAILY, global: number(env.LUCID_PROVE_CAP, 100), demo: demoLimit(env, DEMO_PROOFS_DAILY) }),
   runProof: runner,
 });
+
+/** The limits on cards (POST /lesson). */
+export const lessonLimitsFromEnv = (env: Env): DailyLimits =>
+  new DailyLimits({ perUser: PER_USER_DAILY, global: number(env.LUCID_DAILY_CAP, 300), demo: demoLimit(env, DEMO_CARDS_DAILY) });
 
 export const createLucidServer = (deps: ServerDeps, prove?: ProveDeps) =>
   createServer(async (req, res) => {
@@ -74,7 +87,7 @@ const main = () => {
   const deps: ServerDeps = {
     enabled: () => process.env.LUCID_ENABLED?.trim().toLowerCase() !== 'false',
     verify: devNoAuth ? async () => ({ id: 'dev', login: 'dev' }) : verifyGitHub,
-    limits: new DailyLimits({ perUser: PER_USER_DAILY, global: number(process.env.LUCID_DAILY_CAP, 300) }),
+    limits: lessonLimitsFromEnv(process.env),
     runLesson: ({ diffText, title, kinds }) =>
       runLucid({ diffText, title, kinds, source: null, providers: { pick: 'baseten', write: 'meta' } }),
   };

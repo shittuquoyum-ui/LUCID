@@ -109,6 +109,15 @@ describe('risk signals on the leaks the standard probes cannot reach', () => {
     expect(policy(['create policy "a" on public.notes for insert with check (auth.uid() = id);'])).toEqual(['insert-without-owner-check']);
     expect(policy(['create policy "a" on public.notes for insert with check (auth.role() = \'authenticated\');'])).toEqual(['insert-without-owner-check']);
   });
+
+  it('tells the picker when the rule compares the person to the row’s own id, which the diff cannot show is wrong', () => {
+    const hint = (line: string) => signalsIn(newFile('supabase/migrations/1.sql', [line]))[0]?.hint;
+    expect(hint('create policy "a" on public.notes for insert with check (auth.uid() = id);')).toContain("the row's own `id`");
+    expect(hint('create policy "a" on public.notes for insert with check (id = auth.uid());')).toContain("the row's own `id`");
+    expect(hint('create policy "a" on public.notes for insert with check (auth.uid() = notes.id);')).toContain("the row's own `id`");
+    expect(hint('create policy "a" on public.notes for insert with check (auth.uid() = team_id);')).not.toContain("the row's own `id`");
+    expect(hint('create policy "a" on public.notes for insert with check (auth.role() = \'authenticated\');')).not.toContain("the row's own `id`");
+  });
 });
 
 describe('a rule the change narrows, with both versions in the diff', () => {

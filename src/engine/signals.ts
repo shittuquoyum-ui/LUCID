@@ -130,6 +130,9 @@ const OWNER_WORD = String.raw`(?:user_?id|owner_?id|author_?id|created_by|creato
 const OWNER_COMPARED = new RegExp(String.raw`auth\.uid\(\)\s*\)?\s*=\s*[\w."]*${OWNER_WORD}\b|\b${OWNER_WORD}"?\s*=\s*\(?\s*(?:select\s+)?auth\.uid\(\)`, 'i');
 /** On these tables the row's own id is the person, so `auth.uid() = id` is the owner check. */
 const PERSON_TABLE = /\bon\s+(?:"?public"?\.)?"?(?:profiles?|users?|accounts?|members?)"?\s/i;
+/** The person compared with the row's own id. The diff rarely shows the owner column, so the picker needs telling. */
+const ROW_ID_COMPARED = /auth\.uid\(\)\s*\)?\s*=\s*(?:\w+\.)?"?id"?(?![\w"])|(?<![\w"])"?id"?\s*=\s*\(?\s*(?:select\s+)?auth\.uid\(\)/i;
+const ROW_ID_HINT = "a rule for adding rows that compares the signed-in person to the row's own `id`, and no owner column. Unless this table holds exactly one row per person, this is the wrong column: anyone can pick that `id` themselves and put any owner on the row";
 const BUCKET = /\bbuckets?\b/i;
 const PUBLIC_TRUE = /\bpublic\b\s*[:=]\s*true\b|insert\s+into\s+storage\.buckets\b.*\btrue\b/i;
 const PAGE_PATH = /(^|\/)(app|pages)\//;
@@ -174,13 +177,13 @@ const addedStatements = (added: DiffLine[]): { text: string; first: DiffLine }[]
 export const findSignals = (files: DiffFile[]): Signal[] => {
   const out: Signal[] = [];
   const seen = new Set<string>();
-  const add = (id: SignalId, file: DiffFile, l: DiffLine) => {
+  const add = (id: SignalId, file: DiffFile, l: DiffLine, hint = HINT[id]) => {
     const status = l.status === 'removed' ? 'removed' : 'added';
     const line = shownLine(l);
     const key = `${id}|${file.path}|${status}|${line}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ id, category: CATEGORY[id], file: file.path, line, status, code: l.text.trim(), hint: HINT[id] });
+    out.push({ id, category: CATEGORY[id], file: file.path, line, status, code: l.text.trim(), hint });
   };
 
   // Policies created anywhere in the change: dropping one of these is a re-create, not a removal.
@@ -213,7 +216,7 @@ export const findSignals = (files: DiffFile[]): Signal[] => {
       for (const { text, first } of addedStatements(added)) {
         if (CREATE_VIEW.test(text) && !INVOKER_VIEW.test(text)) add('view-skips-rules', f, first);
         if (CREATE_FUNCTION.test(text) && DEFINER.test(text) && !RETURNS_TRIGGER.test(text) && !CALLER_CHECK.test(text)) add('definer-without-caller-check', f, first);
-        if (INSERT_POLICY.test(text) && !ALLOW_ALL.test(text) && !OWNER_COMPARED.test(text) && !PERSON_TABLE.test(text)) add('insert-without-owner-check', f, first);
+        if (INSERT_POLICY.test(text) && !ALLOW_ALL.test(text) && !OWNER_COMPARED.test(text) && !PERSON_TABLE.test(text)) add('insert-without-owner-check', f, first, ROW_ID_COMPARED.test(text) ? ROW_ID_HINT : undefined);
       }
     }
 

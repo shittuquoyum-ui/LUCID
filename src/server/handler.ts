@@ -63,7 +63,7 @@ export const handleLesson = async (authorization: string | undefined, rawBody: s
     return { status: 400, body: { error: 'bad-request' } };
   }
 
-  const limit = deps.limits.take(user.id);
+  const limit = deps.limits.take(user.id, user.login);
   if (!limit.ok) return { status: 429, body: { error: limit.reason } };
 
   try {
@@ -135,7 +135,7 @@ export const handleProve = async (authorization: string | undefined, rawBody: st
   // The same database twice: nothing this commit did could show up, so no sandbox and no count against the limit.
   if (JSON.stringify(before) === JSON.stringify(after)) return { status: 422, body: { error: 'no-database-change' } };
 
-  const limit = prove.limits.take(user.id);
+  const limit = prove.limits.take(user.id, user.login);
   if (!limit.ok) return { status: 429, body: { error: limit.reason } };
 
   try {

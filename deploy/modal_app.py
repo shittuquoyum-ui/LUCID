@@ -7,6 +7,10 @@ Before the first deploy:
   2. In the Modal dashboard, a secret named "lucid-keys" with
      MODEL_API_KEY and BASETEN_API_KEY (optional: LUCID_DAILY_CAP,
      LUCID_ENABLED=false to pause the server).
+  3. A secret named "lucid-demo" with LUCID_DEMO_USERS, the GitHub logins on
+     the demo limits (comma-separated; may be empty). It is apart from
+     lucid-keys because Modal cannot show a secret's values, and replacing a
+     secret replaces all of them: this one can change without the model keys.
 
 Deploy (or: npm run deploy, which builds first):
   modal deploy deploy/modal_app.py
@@ -44,7 +48,7 @@ app = modal.App("lucid", image=image)
 
 
 @app.function(
-    secrets=[modal.Secret.from_name("lucid-keys")],
+    secrets=[modal.Secret.from_name("lucid-keys"), modal.Secret.from_name("lucid-demo")],
     # Exactly one container: the daily limits live in its memory, so a second
     # copy would double them. One always-on container also means no cold starts.
     min_containers=1,

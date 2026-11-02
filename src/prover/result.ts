@@ -20,6 +20,8 @@ export interface ProofResult {
   query: string | null;
   /** Who wrote that query: the standard probes, or the attacker model. */
   foundBy: 'probe' | 'attacker' | null;
+  /** The owner column of that table. */
+  owner?: string | null;
   /** The same query on the database as it was before the commit. */
   before: BeforeState;
   /** Why there is no proof (or what went wrong). */

@@ -260,6 +260,7 @@ const runProof = async (input: ProveInput, options: ProveOptions): Promise<Proof
         rows: f.evidence.rows,
         query: f.evidence.query,
         foundBy: f.evidence.by,
+        owner: after.targets.find((t) => t.table === f.evidence.table)?.owner ?? null,
         judge: f.verdict,
         before,
         summary: summarize(log, f.evidence),

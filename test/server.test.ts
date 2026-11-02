@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseDiff, toUnifiedDiff } from '../src/engine/diff';
 import { filterDiff, HIDDEN_TEXT } from '../src/engine/filter';
 import type { LucidReport } from '../src/engine/lucid';
 import { createGitHubVerifier } from '../src/server/github';
 import { handleLesson, type ServerDeps } from '../src/server/handler';
-import { DailyLimits } from '../src/server/limits';
-import { createLucidServer } from '../src/server/main';
+import { DailyLimits, demoLogins } from '../src/server/limits';
+import { createLucidServer, DEMO_CARDS_DAILY, DEMO_LAST_DAY, DEMO_PROOFS_DAILY, lessonLimitsFromEnv, PER_USER_DAILY, proveDepsFromEnv, PROOFS_PER_USER_DAILY } from '../src/server/main';
 import { RECREATED_RULE_DIFF, RLS_DIFF } from './fixtures';
 
 const report = (over: Partial<LucidReport> = {}): LucidReport => ({
@@ -66,6 +66,69 @@ describe('DailyLimits', () => {
     expect(limits.take('ada').ok).toBe(false);
     now = new Date('2026-10-30T00:00:01Z');
     expect(limits.take('ada').ok).toBe(true);
+  });
+});
+
+describe('the demo limits', () => {
+  const demo = { logins: demoLogins(' Ada-Dev , grace '), perUser: 3, lastDay: '2026-11-09' };
+  const at = (day: string) => () => new Date(`${day}T12:00:00Z`);
+  const allowed = (limits: DailyLimits, id: string, login: string | undefined, tries: number) => {
+    let ok = 0;
+    for (let i = 0; i < tries; i += 1) if (limits.take(id, login).ok) ok += 1;
+    return ok;
+  };
+
+  it('reads logins from a comma-separated list, and nothing from an empty one', () => {
+    expect([...demoLogins(' Ada-Dev , grace ,')]).toEqual(['ada-dev', 'grace']);
+    expect(demoLogins(undefined).size).toBe(0);
+    expect(demoLogins('').size).toBe(0);
+  });
+
+  it('raises the limit for a listed login, in any case, and for nobody else', () => {
+    const limits = new DailyLimits({ perUser: 1, global: 300, demo }, at('2026-11-02'));
+    expect(allowed(limits, '1', 'ADA-dev', 5)).toBe(3);
+    expect(allowed(limits, '2', 'bob', 5)).toBe(1);
+    expect(allowed(limits, '3', undefined, 5)).toBe(1);
+  });
+
+  it('counts by id, so changing the case of a login gives no second allowance', () => {
+    const limits = new DailyLimits({ perUser: 1, global: 300, demo }, at('2026-11-02'));
+    expect(allowed(limits, '1', 'ada-dev', 3) + allowed(limits, '1', 'ADA-DEV', 3)).toBe(3);
+  });
+
+  it('runs through the last day, and ends by itself the day after', () => {
+    expect(allowed(new DailyLimits({ perUser: 1, global: 300, demo }, at('2026-11-09')), '1', 'ada-dev', 5)).toBe(3);
+    expect(allowed(new DailyLimits({ perUser: 1, global: 300, demo }, at('2026-11-10')), '1', 'ada-dev', 5)).toBe(1);
+  });
+
+  it('still stops at the cap for everyone', () => {
+    expect(allowed(new DailyLimits({ perUser: 1, global: 2, demo }, at('2026-11-02')), '1', 'ada-dev', 3)).toBe(2);
+  });
+
+  it('gives LUCID_DEMO_USERS 100 cards and 50 proofs, and everyone else the normal limits', () => {
+    vi.useFakeTimers({ now: new Date(`${DEMO_LAST_DAY}T23:00:00Z`) });
+    try {
+      const env = { LUCID_DEMO_USERS: 'ada-dev', LUCID_DAILY_CAP: '10000', LUCID_PROVE_CAP: '10000' };
+      const cards = lessonLimitsFromEnv(env);
+      const proofs = proveDepsFromEnv(env, async () => { throw new Error('not used'); }).limits;
+      expect(allowed(cards, '1', 'ada-dev', 500)).toBe(DEMO_CARDS_DAILY);
+      expect(allowed(proofs, '1', 'ada-dev', 500)).toBe(DEMO_PROOFS_DAILY);
+      expect(allowed(cards, '2', 'bob', 500)).toBe(PER_USER_DAILY);
+      expect(allowed(proofs, '2', 'bob', 500)).toBe(PROOFS_PER_USER_DAILY);
+      expect([DEMO_CARDS_DAILY, DEMO_PROOFS_DAILY]).toEqual([100, 50]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('changes nothing when LUCID_DEMO_USERS is not set', () => {
+    expect(allowed(lessonLimitsFromEnv({}), '1', 'ada-dev', 500)).toBe(PER_USER_DAILY);
+  });
+
+  it('reaches the limits through the request, by the login GitHub gave', async () => {
+    const d = deps({ limits: new DailyLimits({ perUser: 1, global: 300, demo: { ...demo, logins: demoLogins('ada') } }, at('2026-11-02')) });
+    const replies = [await handleLesson('Bearer good', body, d), await handleLesson('Bearer good', body, d), await handleLesson('Bearer good', body, d), await handleLesson('Bearer good', body, d)];
+    expect(replies.map((r) => r.status)).toEqual([200, 200, 200, 429]);
   });
 });
 

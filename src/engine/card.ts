@@ -10,6 +10,7 @@ import type { LucidReport } from './lucid';
 import type { Letter } from './quickCheck';
 import type { VerifiedQuote } from './quoteCheck';
 import { PROOF_STATEMENT, type ProofResult } from '../prover/result';
+import { foundByLabel, proofSteps, type FoundBy } from '../prover/trail';
 import type { Severity } from './schemas';
 import { RULE_SEVERITY } from './severity';
 import type { RiskCategory } from './signals';
@@ -89,6 +90,9 @@ export interface ProofView {
   action: 'read' | 'update' | 'delete' | 'insert';
   rows: number;
   before: ProofResult['before'];
+  /** "How Lucid got in", built from the run's tool log; never written by a model. */
+  steps: string[];
+  foundBy: FoundBy | null;
 }
 
 export type Card = LessonCard | WarningCard;
@@ -137,6 +141,8 @@ export const applyProof = (card: WarningCard, result: ProofResult): WarningCard 
         action: result.action,
         rows: result.rows,
         before: result.before,
+        steps: proofSteps(result),
+        foundBy: foundByLabel(result.foundBy),
       },
       proofNote: undefined,
     };
