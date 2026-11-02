@@ -24,12 +24,12 @@ import { useApiKeys } from '../../src/engine/model';
 import { providePrompts } from '../../src/engine/prompts';
 import { reportLines } from '../../src/terminal';
 import { renderCardHtml } from '../../src/ui/cardHtml';
-import { commitDiff, commitSubject, fileAt, filesAt, headCommit, lastReflogSubject, parentsOf, type CommitRef, type GitApi, type GitExtension, type GitRepository } from './git';
+import { commitDiff, commitSubject, fileAt, filesAt, headCommit, parentsOf, recentReflog, type CommitRef, type GitApi, type GitExtension, type GitRepository } from './git';
 import { CardVersions } from './cards';
 import { askProve, cardAfterProof, proveRequest, wantsProof, type CommitFiles } from './prove';
 import { MISSING_KEYS, NO_LESSON, plainReason, provenToast } from './messages';
 import { askServer, DEFAULT_SERVER_URL } from './server';
-import { classifyHeadChange, RunQueue } from './trigger';
+import { classifyHeadChange, landingsBefore, RunQueue } from './trigger';
 
 const SECRETS = { meta: 'lucid.metaApiKey', baseten: 'lucid.basetenApiKey' } as const;
 
@@ -294,8 +294,9 @@ export function activate(context: vscode.ExtensionContext): void {
     const commit: CommitRef = { gitPath: git.git.path, root: repo.rootUri.fsPath, sha: current };
     void (async () => {
       try {
-        const [parents, reflogSubject] = await Promise.all([parentsOf(commit), lastReflogSubject(commit.gitPath, commit.root)]);
-        if (classifyHeadChange({ previous, current, parents, reflogSubject }) === 'new-commit') queue.request(commit);
+        const [parents, reflog] = await Promise.all([parentsOf(commit), recentReflog(commit.gitPath, commit.root)]);
+        const move = { previous, current, parents, reflogSubject: reflog[0]?.subject ?? '', landings: landingsBefore(reflog, current) };
+        if (classifyHeadChange(move) === 'new-commit') queue.request(commit);
       } catch {
         // Could not tell what happened to HEAD: stay quiet rather than guess.
       }

@@ -122,6 +122,27 @@ export const proofSentence = (r: Pick<ProofResult, 'role' | 'action' | 'rows' | 
   return `In a disposable sandbox with fake users, ${who} ${did} ${where} \`${r.table}\`. Before your commit: ${BEFORE_WORDS[r.before]}. After: ${after}.`;
 };
 
+const SIGNED_IN_ONLY = /\b(?:signed|logged)[- ]in\b/i;
+
+/**
+ * The title once a proof is in. The warning's title was written before the
+ * proof: if it says only signed-in people can get in and the proof shows a
+ * signed-out visitor did, these fixed words replace it. Any other title stands.
+ * "All" only for the built-in read of the whole table; a proof that was
+ * already open before the commit never says "this change".
+ */
+export const provenTitle = (title: string, r: Pick<ProofResult, 'role' | 'action' | 'table' | 'before' | 'foundBy'>): string => {
+  if (r.role !== 'anon' || !SIGNED_IN_ONLY.test(title)) return title;
+  const rows = (r.table ?? 'rows').replace(/_/g, ' ');
+  const what = {
+    read: `read ${r.foundBy === 'probe' ? 'all' : "other people's"} ${rows}`,
+    update: `change other people's ${rows}`,
+    delete: `delete other people's ${rows}`,
+    insert: `add ${rows} in someone else's name`,
+  }[r.action ?? 'read'];
+  return r.before === 'leaked' ? `Anyone, even signed-out visitors, can ${what}` : `This change lets anyone, even signed-out visitors, ${what}`;
+};
+
 /**
  * The card after the prover ran. Only this sets evidence to 'proven', and
  * only for a result the prover marked proven. Anything else leaves the
@@ -132,6 +153,7 @@ export const applyProof = (card: WarningCard, result: ProofResult): WarningCard 
     return {
       ...card,
       evidence: 'proven',
+      title: provenTitle(card.title, result),
       proof: {
         statement: PROOF_STATEMENT,
         sentence: proofSentence(result),

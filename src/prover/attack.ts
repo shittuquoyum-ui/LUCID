@@ -158,6 +158,9 @@ export const changesBetween = (before: Snapshot, after: Snapshot): { table: stri
 
 const TEXT = /^(text|character varying.*|varchar.*|citext)$/;
 
+/** What the tester writes into a row. The builder reads this query on the card. */
+export const TEST_VALUE = 'Lucid test note';
+
 export interface AttackOutcome {
   evidence: Evidence | null;
   log: ToolCall[];
@@ -203,7 +206,7 @@ export const attack = async (ctx: AttackContext): Promise<AttackOutcome> => {
         const text = table?.columns.find((c) => TEXT.test(c.type) && c.name !== t.owner);
         const where = `where ${ident(t.owner)} = '${u.alice}'`;
         if (kind === 'delete') return [{ table: t.table, sql: `delete from public.${ident(t.table)} ${where};` }];
-        return text ? [{ table: t.table, sql: `update public.${ident(t.table)} set ${ident(text.name)} = ${ident(text.name)} || ' (changed)' ${where};` }] : [];
+        return text ? [{ table: t.table, sql: `update public.${ident(t.table)} set ${ident(text.name)} = ${ident(text.name)} || ' (${TEST_VALUE})' ${where};` }] : [];
       });
     for (const kind of ['update', 'delete'] as const) {
       for (const actor of ['anon', 'bob'] as const) {

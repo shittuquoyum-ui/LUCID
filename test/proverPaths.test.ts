@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,7 +16,7 @@ vi.mock('../src/engine/model', async (importOriginal) => {
   };
 });
 
-const { attack, changesBetween, columnsIn } = await import('../src/prover/attack');
+const { attack, changesBetween, columnsIn, TEST_VALUE } = await import('../src/prover/attack');
 const { callRead, privateNames } = await import('../src/prover/intent');
 const { addedSetupText } = await import('../src/prover/setupFiles');
 const { prove, PROOF_STATEMENT } = await import('../src/prover/prove');
@@ -137,6 +138,23 @@ describe('the attacker model finds what the probes cannot reach', () => {
     const outcome = await attack(context(sandbox));
     expect(outcome.evidence).toMatchObject({ actor: 'bob', action: 'insert', table: 'notes', rows: 1, by: 'attacker' });
     expect(changesBetween({ notes: { rows: 1, hash: 'a' } }, { notes: { rows: 3, hash: 'b' } })).toEqual([{ table: 'notes', action: 'insert', rows: 2 }]);
+  });
+
+  it('writes calm test values, and only the fingerprints decide a write', async () => {
+    const sent: string[] = [];
+    const sandbox = scripted(() => '');
+    const realPsql = sandbox.psql;
+    sandbox.psql = async (c) => (sent.push(c.sql), realPsql(c));
+    answers.push(call('done'));
+    const outcome = await attack(context(sandbox));
+    const update = sent.find((sql) => sql.includes('update public'))!;
+    expect(update).toContain(`|| ' (${TEST_VALUE})'`);
+    expect(TEST_VALUE).toBe('Lucid test note');
+    expect(outcome.evidence).toBeNull();
+
+    const brief = readFileSync('src/prompts/attackDatabase.md', 'utf8');
+    expect(brief).toContain("'Lucid test note'");
+    expect(brief).toMatch(/Never words like 'pwned'/);
   });
 
   it('notices a write through a function, which does not read like a write', async () => {
@@ -328,6 +346,44 @@ describe('a proven card never implies real data leaked', () => {
   it('describes a row added in Alice’s name', () => {
     expect(proofSentence(proven)).toBe("In a disposable sandbox with fake users, another signed-in user (Bob) added a row in Alice's name in `notes`. Before your commit: blocked. After: allowed.");
     expect(proofSentence({ ...proven, rows: 2 })).toContain('added 2 rows in Alice');
+  });
+});
+
+describe('a title the proof contradicts', () => {
+  const signedIn = { ...card, title: 'Any signed-in person can now read all notes' };
+  const anonRead = { ...proven, role: 'anon' as const, action: 'read' as const, foundBy: 'probe' as const };
+
+  it('says signed-out visitors when one got in, on the card and in the toast', () => {
+    const p = applyProof(signedIn, anonRead);
+    expect(p.title).toBe('This change lets anyone, even signed-out visitors, read all notes');
+    expect(renderCardHtml(p)).toContain('even signed-out visitors');
+    expect(renderCardHtml(p)).not.toContain('signed-in person');
+    expect(provenToast(p.title)).toBe('⚠️ Lucid proved it in a sandbox with fake users: This change lets anyone, even signed-out visitors, read all notes');
+  });
+
+  it('catches the other ways of saying signed in', () => {
+    for (const title of ['Anyone logged in can read notes', 'Signed in users can read notes', 'Every logged-in user sees notes']) {
+      expect(applyProof({ ...card, title }, anonRead).title).toBe('This change lets anyone, even signed-out visitors, read all notes');
+    }
+  });
+
+  it('matches what the proof did, and only claims "all" for a read of the whole table', () => {
+    const titleFor = (r: Partial<ProofResult>) => applyProof(signedIn, { ...anonRead, ...r }).title;
+    expect(titleFor({ action: 'update' })).toBe("This change lets anyone, even signed-out visitors, change other people's notes");
+    expect(titleFor({ action: 'delete' })).toBe("This change lets anyone, even signed-out visitors, delete other people's notes");
+    expect(titleFor({ action: 'insert' })).toBe("This change lets anyone, even signed-out visitors, add notes in someone else's name");
+    expect(titleFor({ foundBy: 'attacker' })).toBe("This change lets anyone, even signed-out visitors, read other people's notes");
+    expect(titleFor({ table: 'note_versions' })).toBe('This change lets anyone, even signed-out visitors, read all note versions');
+  });
+
+  it('does not blame this change for what was already open', () => {
+    expect(applyProof(signedIn, { ...anonRead, before: 'leaked' }).title).toBe('Anyone, even signed-out visitors, can read all notes');
+  });
+
+  it('leaves a title that fits the proof alone', () => {
+    expect(applyProof(signedIn, { ...anonRead, role: 'bob' }).title).toBe(signedIn.title);
+    expect(applyProof({ ...card }, anonRead).title).toBe(card.title);
+    expect(applyProof(signedIn, { ...anonRead, status: 'not-reproduced' }).title).toBe(signedIn.title);
   });
 });
 

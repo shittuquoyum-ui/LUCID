@@ -6,6 +6,7 @@
  */
 import { execFile } from 'node:child_process';
 import type { Event, Uri } from 'vscode';
+import type { ReflogEntry } from './trigger';
 
 export interface GitRepository {
   readonly rootUri: Uri;
@@ -55,12 +56,18 @@ export const commitSubject = async ({ gitPath, root, sha }: CommitRef): Promise<
 export const parentsOf = async ({ gitPath, root, sha }: CommitRef): Promise<string[]> =>
   (await run(gitPath, root, ['rev-list', '--parents', '-n', '1', sha])).trim().split(/\s+/).slice(1);
 
-/** Subject of the newest HEAD reflog entry; empty when there is none. */
-export const lastReflogSubject = async (gitPath: string, root: string): Promise<string> => {
+const REFLOG_DEPTH = 20;
+
+/** The newest HEAD reflog entries, newest first; empty when there are none. */
+export const recentReflog = async (gitPath: string, root: string): Promise<ReflogEntry[]> => {
   try {
-    return (await run(gitPath, root, ['reflog', '-1', '--format=%gs', 'HEAD'])).trim();
+    const out = await run(gitPath, root, ['reflog', `-${REFLOG_DEPTH}`, '--format=%H%x09%gs', 'HEAD']);
+    return out.split('\n').filter(Boolean).map((line) => {
+      const [sha, ...subject] = line.split('\t');
+      return { sha: sha!, subject: subject.join('\t') };
+    });
   } catch {
-    return '';
+    return [];
   }
 };
 

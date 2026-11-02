@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { parentsOf, recentReflog } from '../extension/src/git';
 import { plainReason } from '../extension/src/messages';
 import { askServer } from '../extension/src/server';
 import { RLS_DIFF } from './fixtures';
-import { classifyHeadChange, RunQueue } from '../extension/src/trigger';
+import { classifyHeadChange, landingsBefore, RunQueue } from '../extension/src/trigger';
 import type { LessonCard } from '../src/engine/card';
 import { renderCardHtml } from '../src/ui/cardHtml';
 
@@ -39,6 +44,97 @@ describe('classifyHeadChange', () => {
   it('stays quiet when the reflog is unreadable', () => {
     expect(classifyHeadChange({ ...base, reflogSubject: '' })).toBe('other');
   });
+
+  describe('a commit on top of somewhere HEAD recently landed', () => {
+    const afterReset = { ...base, previous: 'old', parents: ['start'], landings: ['start'] };
+
+    it('sees a new commit whose parent is not the previous HEAD', () => {
+      expect(classifyHeadChange(afterReset)).toBe('new-commit');
+    });
+
+    it('stays quiet on a parent HEAD never landed on', () => {
+      expect(classifyHeadChange({ ...afterReset, landings: ['elsewhere'] })).toBe('other');
+      expect(classifyHeadChange({ ...base, previous: 'old', parents: ['start'] })).toBe('other');
+    });
+
+    it('still ignores checkouts, pulls, rebases and the rest', () => {
+      for (const reflogSubject of ['checkout: moving from main to feature', 'pull: Fast-forward', 'pull --rebase (finish): returning to refs/heads/main', 'rebase (finish): returning to refs/heads/main', 'reset: moving to demo-start', 'commit (amend): Fix', 'cherry-pick: Fix', 'merge origin/main: Fast-forward']) {
+        expect(classifyHeadChange({ ...afterReset, reflogSubject })).toBe('other');
+      }
+    });
+
+    it('still ignores a merge commit, and the first HEAD it sees', () => {
+      expect(classifyHeadChange({ ...afterReset, parents: ['start', 'ccc'] })).toBe('other');
+      expect(classifyHeadChange({ ...afterReset, previous: undefined })).toBe('other');
+    });
+  });
+});
+
+describe('landingsBefore', () => {
+  it('lists what HEAD moved to by anything but a commit, older than the current commit', () => {
+    const reflog = [
+      { sha: 'new', subject: 'commit: Let teammates add notes' },
+      { sha: 'start', subject: 'reset: moving to demo-start' },
+      { sha: 'take1', subject: 'commit: Share notes with my team' },
+      { sha: 'main', subject: 'checkout: moving from feature to main' },
+    ];
+    expect(landingsBefore(reflog, 'new')).toEqual(['start', 'main']);
+  });
+
+  it('is empty when HEAD has moved on from this commit, or there is no log', () => {
+    expect(landingsBefore([{ sha: 'later', subject: 'commit: x' }, { sha: 'start', subject: 'reset: moving to x' }], 'new')).toEqual([]);
+    expect(landingsBefore([], 'new')).toEqual([]);
+  });
+});
+
+describe('HEAD moves in a real repository', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lucid-head-'));
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=Lucid Test', '-c', 'user.email=test@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const commit = (message: string) => (git('commit', '--allow-empty', '-m', message), git('rev-parse', 'HEAD'));
+  /** The editor saw `previous`, then HEAD as it is now, with nothing in between. */
+  const seen = async (previous: string) => {
+    const ref = { gitPath: 'git', root, sha: git('rev-parse', 'HEAD') };
+    const [parents, reflog] = await Promise.all([parentsOf(ref), recentReflog('git', root)]);
+    return classifyHeadChange({ previous, current: ref.sha, parents, reflogSubject: reflog[0]?.subject ?? '', landings: landingsBefore(reflog, ref.sha) });
+  };
+
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it('tells a reset and commit seen as one move from the moves it must ignore', async () => {
+    git('init', '-q', '-b', 'main');
+    const start = commit('Start');
+    const take1 = commit('Take one');
+
+    // Reset and commit, seen as one move: the demo's case.
+    git('reset', '-q', '--hard', start);
+    const take2 = commit('Take two');
+    expect(await seen(take1)).toBe('new-commit');
+
+    // The reset on its own.
+    git('reset', '-q', '--hard', start);
+    expect(await seen(take2)).toBe('other');
+
+    // A checkout to a branch that already has a commit.
+    git('checkout', '-q', '-b', 'feature');
+    const onFeature = commit('On feature');
+    git('checkout', '-q', 'main');
+    git('checkout', '-q', 'feature');
+    expect(await seen(start)).toBe('other');
+
+    // A rebase.
+    git('checkout', '-q', 'main');
+    commit('On main');
+    git('checkout', '-q', 'feature');
+    git('rebase', '-q', 'main');
+    expect(await seen(onFeature)).toBe('other');
+
+    // Two commits seen as one move are not a single new commit.
+    const before = git('rev-parse', 'HEAD');
+    commit('First of two');
+    commit('Second of two');
+    expect(await seen(before)).toBe('other');
+  }, 60_000);
 });
 
 describe('RunQueue', () => {

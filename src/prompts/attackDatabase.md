@@ -22,7 +22,8 @@ Tools (one call per answer):
 - run_as: run SQL as "anon" or "bob". args: {"role": "bob", "sql": "select * from public.notes where owner_id = '<alice id>'"}
   - Only SELECT, INSERT, UPDATE and DELETE. Calling a function with SELECT is fine. No SET, set_config, DO, CREATE, ALTER, DROP, GRANT, COPY or psql commands: they are refused.
   - Each run_as is a fresh session. Each statement may take at most 3 seconds.
-  - For a change, alter a text column of Alice's row. For a delete, delete Alice's row by its owner column. To add a row in her name, insert with the owner column set to her id and fill every required column.
+  - For a change, set a text column of Alice's row to 'Lucid test note'. For a delete, delete Alice's row by its owner column. To add a row in her name, insert with the owner column set to her id, fill every required column, and use 'Lucid test note' for its text columns.
+  - The builder reads your query on their card, so anything you write into a row is calm and obviously a test, like 'Lucid test note'. Never words like 'pwned' or 'hacked'.
   - Never add `returning` to an insert or update. It needs the right to read the new row, so it fails with a row level security error even when the write itself is allowed. Leave it out; Lucid checks by itself whether the write worked.
   - If a query fails, read the error and adjust it.
   - In answers, "<alice-data>" stands for a piece of Alice's private data.

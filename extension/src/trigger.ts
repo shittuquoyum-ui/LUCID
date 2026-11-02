@@ -13,7 +13,24 @@ export interface HeadMove {
   parents: string[];
   /** Subject of the newest HEAD reflog entry, e.g. "commit: Fix login" or "pull: Fast-forward". */
   reflogSubject: string;
+  /** Where HEAD recently landed by something other than a commit (see landingsBefore). */
+  landings?: string[];
 }
+
+/** One line of the HEAD reflog, newest first. */
+export interface ReflogEntry {
+  sha: string;
+  subject: string;
+}
+
+/**
+ * Commits HEAD recently moved to by a reset, checkout or the like, older than
+ * `current`. Empty unless the newest entry is `current`: otherwise HEAD has
+ * moved on since and the log says nothing about this move. A commit is left
+ * out, so two commits seen as one move are not taken for a single new commit.
+ */
+export const landingsBefore = (reflog: ReflogEntry[], current: string | undefined): string[] =>
+  reflog[0]?.sha === current ? reflog.slice(1).filter((e) => !/^commit\b/.test(e.subject)).map((e) => e.sha) : [];
 
 /**
  * A new commit is one the builder just made on top of what they had: one
@@ -21,11 +38,15 @@ export interface HeadMove {
  * A checkout, pull, merge, rebase, reset, amend or cherry-pick is not.
  * A pull that fast-forwards by one commit also has the old HEAD as parent;
  * only the reflog ("pull: ...") tells it apart.
+ *
+ * The editor can report a reset and the commit after it as one move, so the
+ * parent may also be a commit HEAD recently landed on. The reflog still has
+ * to call the newest move a commit.
  */
-export const classifyHeadChange = ({ previous, current, parents, reflogSubject }: HeadMove): HeadChange => {
+export const classifyHeadChange = ({ previous, current, parents, reflogSubject, landings = [] }: HeadMove): HeadChange => {
   if (!current || current === previous) return 'unchanged';
   if (!previous) return 'other';
-  if (parents.length !== 1 || parents[0] !== previous) return 'other';
+  if (parents.length !== 1 || !(parents[0] === previous || landings.includes(parents[0]!))) return 'other';
   return /^commit: /.test(reflogSubject) ? 'new-commit' : 'other';
 };
 
