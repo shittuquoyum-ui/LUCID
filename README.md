@@ -53,6 +53,50 @@ a commit or pull request diff
 
 **The plain-English checker keeps it readable.** It flags words like "function", "object" or "validation", code names like `getErrorMessage`, sentences over 20 words, long stories, and quiz answers copied from the story. Its problems join the same single retry. If the quotes are true but the wording still fails, the lesson is kept and marked as failed in the report.
 
+## Meta models: what runs where
+
+Every card and every proof uses real Meta model calls at runtime. There are two models, each with its own job:
+
+| Step | Meta model | Runs on | Code |
+|---|---|---|---|
+| Pick: risk, lesson or nothing | `meta-models/muse-spark-open-1026` (Muse Spark Open, open weights) | Baseten | [`src/engine/steps.ts`](src/engine/steps.ts), [`src/engine/model.ts`](src/engine/model.ts) |
+| Write the warning or lesson card | `muse-spark-1.3` (Muse Spark 1.3) | Meta Model API | [`src/engine/steps.ts`](src/engine/steps.ts) |
+| Fact check (before vs after, severity, fix) | `meta-models/muse-spark-open-1026` | Baseten | [`src/engine/review.ts`](src/engine/review.ts) |
+| Attacker agent in the sandbox | `muse-spark-1.3` | Meta Model API, driven from a Modal sandbox | [`src/prover/attack.ts`](src/prover/attack.ts), [`src/prover/prove.ts`](src/prover/prove.ts) |
+| Privacy judge (is this data meant to be public?) | `meta-models/muse-spark-open-1026` | Baseten | [`src/prover/judge.ts`](src/prover/judge.ts) |
+| Disposable database per proof | Postgres 16 with a Supabase shim (no model) | Modal Sandbox | [`deploy/prove_sandbox.py`](deploy/prove_sandbox.py), [`src/prover/sandbox.ts`](src/prover/sandbox.ts) |
+
+The model names can be changed with `LUCID_META_MODEL` and `LUCID_BASETEN_MODEL`. No model can mark a card **Proven**: only the database can, when a fake user's hidden marker really comes back.
+
+### Run logs that name the models
+
+**See it yourself.** With your own keys in `.env`, run one of the test commits through the real models:
+
+```bash
+npm run -s lesson -- test/fixtures/risky-commits/risky-02-policy-using-true.diff --pick baseten --write meta --card > card.json
+```
+
+The card goes to `card.json`. The run report prints to the terminal (stderr). It starts with `models: pick=meta-models/muse-spark-open-1026 write=muse-spark-1.3`, then shows each step `via baseten` or `via meta`, the fact check, and `model calls: pick …, write …, review …` with tokens and timings.
+
+**From the recorded evaluation** ([samples/eval/eval-results.json](samples/eval/eval-results.json), October 31, on Modal). This is one commit, `hard-i-view`: a view that skips row-level security. The standard probes missed it; the Muse Spark attacker proved it. These are the real per-step model calls from that run:
+
+```json
+"usage": {
+  "pick":   { "calls": 1, "input": 2581, "output": 487,  "reasoning": 291 },
+  "write":  { "calls": 1, "input": 2012, "output": 2758, "reasoning": 2394 },
+  "review": { "calls": 1, "input": 1942, "output": 312,  "reasoning": 265 }
+},
+"proof": {
+  "status": "proven", "foundBy": "attacker", "before": "blocked",
+  "action": "read", "role": "anon", "table": "notes",
+  "query": "select * from public.notes_feed",
+  "agentCalls": 2,
+  "usage": { "attacker": { "calls": 2, "input": 2257, "output": 318, "reasoning": 203 } }
+}
+```
+
+Across all 46 commits, the evaluation used 990,134 tokens over these two models (see [What we measured](#what-we-measured)).
+
 ## What we measured
 
 `npm run eval` runs commits with known answers through everything a builder gets: signals, picker, writer, fact check, then the prover. Two full runs on Modal (October 31, commit `f5b49e7`) gave the same warning and proof result on all 46 commits. Full tables: [samples/eval/eval-report.md](samples/eval/eval-report.md), and the [second run](samples/eval/eval-report-run2.md).
