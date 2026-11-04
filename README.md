@@ -78,6 +78,27 @@ npm run -s lesson -- test/fixtures/risky-commits/risky-02-policy-using-true.diff
 
 The card goes to `card.json`. The run report prints to the terminal (stderr). It starts with `models: pick=meta-models/muse-spark-open-1026 write=muse-spark-1.3`, then shows each step `via baseten` or `via meta`, the fact check, and `model calls: pick …, write …, review …` with tokens and timings.
 
+**Live run (November 5)**
+
+Output of the command above, run on November 5 with the real models.
+
+```text
+models: pick=meta-models/muse-spark-open-1026 write=muse-spark-1.3
+sent: supabase/migrations/20261030091500_orders_read.sql
+risk signals: policy-dropped (supabase/migrations/20261030091500_orders_read.sql:1), policy-allows-all (supabase/migrations/20261030091500_orders_read.sql:4)
+kind: risk, data-exposure, null. concept: row-level-security. This change drops the owner-only read rule on orders and replaces it with a rule that lets anyone read any order, exposing all orders data.
+pick via baseten: ok
+write via meta: ok
+review via baseten: ok
+quotes verified: 2/2
+plain English: passed
+fact check (warning): passed
+severity: high (rules: high)
+model calls: pick 1, write 1, review 1
+time: pick 1.7s (2.6k in, 332 out, 152 reasoning), write 19.6s (2.0k in, 2.8k out, 2.4k reasoning), review 1.5s (1.9k in, 289 out, 242 reasoning), total 22.8s (6.4k in, 3.4k out, 2.8k reasoning)
+outcome: warning
+```
+
 **From the recorded evaluation** ([samples/eval/eval-results.json](samples/eval/eval-results.json), October 31, on Modal). This is one commit, `hard-i-view`: a view that skips row-level security. The standard probes missed it; the Muse Spark attacker proved it. These are the real per-step model calls from that run:
 
 ```json
