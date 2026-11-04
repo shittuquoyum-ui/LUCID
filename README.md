@@ -13,6 +13,16 @@ Lucid is a VS Code extension (built for Cursor too). This repository holds the e
 
 Built for the Meta Global AI Developer Hackathon (Oct 26 – Nov 4, 2026). Everything in this repository was written during the event.
 
+## Demo video
+
+**▶ [Watch the demo (1:10)](https://youtu.be/5G1evf6BiDk)**
+
+- **Real product footage:** screen recordings of Lucid 0.3.5 running in VS Code on a small test app (team notes on Supabase). It shows a commit, Lucid reading it, the sandbox test with fake users, the warning and "proved" notifications, and the Proven card with the attack steps and the fix.
+- **The leak is planted on purpose.** It's a deliberate test change (an insert rule that checks the wrong column), like a crash test. It isn't a mistake from a real app, and no real user data was involved.
+- **Made with AI help:** the narration is an AI voice (Kokoro TTS). The titles, the "under the hood" diagram and the numbers screens are animations, not product footage.
+- **The Meta model calls** are shown in [Run logs that name the models](#run-logs-that-name-the-models): a live run printing each step via Muse Spark Open on Baseten and Muse Spark 1.3 on the Meta Model API.
+- **To try it yourself:** [Install](#install) the release the video uses (0.3.5), sign in with GitHub, and commit a change to a database rule.
+
 ## Install
 
 1. Download **`lucid.vsix`** from the [latest release](https://github.com/shittuquoyum-ui/LUCID/releases/latest).
