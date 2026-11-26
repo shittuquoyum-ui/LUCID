@@ -1,6 +1,6 @@
 """
-The Lucid server on Modal: one small, always-on container running the
-bundled Node server (dist/server.mjs).
+The Lucid server on Modal: one small container running the bundled Node
+server (dist/server.mjs), kept only while someone is using it.
 
 Before the first deploy:
   1. npm run build:server        builds dist/server.mjs
@@ -49,9 +49,13 @@ app = modal.App("lucid", image=image)
 
 @app.function(
     secrets=[modal.Secret.from_name("lucid-keys"), modal.Secret.from_name("lucid-demo")],
-    # Exactly one container: the daily limits live in its memory, so a second
-    # copy would double them. One always-on container also means no cold starts.
-    min_containers=1,
+    # One container at most: the daily limits live in its memory, so a second
+    # copy would double them. None kept warm: the deployed server can go weeks
+    # with no requests, and a warm container costs about $11 a month at 0.25
+    # core and 512 MiB. The first request after an idle minute starts the
+    # container instead, and the day's limits start over with it, as they do
+    # after any restart or deploy.
+    min_containers=0,
     max_containers=1,
     # A lesson mostly waits on the model APIs, so one small container runs
     # many at once (tested: 10 in parallel). 0.25 core and 512 MiB leave room
